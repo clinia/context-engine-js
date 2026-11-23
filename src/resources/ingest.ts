@@ -2,7 +2,7 @@
 // Generated from the Context Engine OpenAPI spec.
 
 import type { HttpClient } from "../http-client";
-import { toFormData } from "../form-data";
+import { toFormData, type FormDataBody } from "../form-data";
 import type { operations } from "../generated/context-engine";
 import type { IngestFhirBody, IngestSessionsBody } from "../generated/types";
 
@@ -67,11 +67,15 @@ export class IngestResource {
 
   ingestCdaR2Multipart(
     patientId: string,
-    body: NonNullable<operations["ingest-cda-r2"]["requestBody"]>["content"]["multipart/form-data"],
+    body: FormDataBody<
+      NonNullable<operations["ingest-cda-r2"]["requestBody"]>["content"]["multipart/form-data"]
+    >,
   ) {
     return this.#http.POST("/v1/patients/{patientId}/ingestions/cda/r2", {
       params: { path: { patientId } },
-      body,
+      body: body as NonNullable<
+        operations["ingest-cda-r2"]["requestBody"]
+      >["content"]["multipart/form-data"],
       bodySerializer: (b: unknown) => toFormData(b),
     });
   }
@@ -85,6 +89,26 @@ export class IngestResource {
     return this.#http.POST("/v1/patients/{patientId}/ingestions/sessions", {
       params: { path: { patientId } },
       body,
+    });
+  }
+
+  /**
+   * Technical preview.
+   *
+   * @experimental
+   */
+  ingestFiles(
+    patientId: string,
+    body: FormDataBody<
+      NonNullable<operations["ingest-files"]["requestBody"]>["content"]["multipart/form-data"]
+    >,
+  ) {
+    return this.#http.POST("/v1/patients/{patientId}/ingestions/files", {
+      params: { path: { patientId } },
+      body: body as NonNullable<
+        operations["ingest-files"]["requestBody"]
+      >["content"]["multipart/form-data"],
+      bodySerializer: (b: unknown) => toFormData(b),
     });
   }
 }

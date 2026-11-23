@@ -70,6 +70,23 @@ describe("IngestResource", () => {
     expect([...(await sent[0]!.formData()).keys()]).toEqual([]);
   });
 
+  it("sends each file as a `files` part, keeping its name and type", async () => {
+    const { ingest, sent } = capture();
+
+    await ingest.ingestFiles("patient-1", {
+      files: [
+        new File(["%PDF-1.7"], "labs.pdf", { type: "application/pdf" }),
+        new File(["png"], "scan.png", { type: "image/png" }),
+      ],
+    });
+
+    const parts = (await sent[0]!.formData()).getAll("files") as File[];
+    expect(parts.map((part) => [part.name, part.type])).toEqual([
+      ["labs.pdf", "application/pdf"],
+      ["scan.png", "image/png"],
+    ]);
+  });
+
   it("sends every requested status on the ingestions filter", async () => {
     const { ingest, sent } = capture();
 

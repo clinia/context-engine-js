@@ -202,6 +202,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/patients/{patientId}/ingestions/files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ingest files
+     * @description Submits PDF, TIFF, JPEG or PNG files as `multipart/form-data`, one `files` part per file. Text is extracted page by page before the response is returned.
+     *
+     *     The response is a receipt: ingestion continues after it is returned, so poll the ingestion to follow it. `intake` comes back index-aligned with the files you sent. If text extraction fails or runs past its deadline, the request is rejected and nothing is stored.
+     */
+    post: operations["ingest-files"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/patients/{patientId}/ingestions": {
     parameters: {
       query?: never;
@@ -375,7 +397,7 @@ export interface paths {
     };
     /**
      * Read VFS path
-     * @description Returns the content of a VFS file at the given path. Three output formats are supported: `narrative` (full Markdown, default), `compact` (condensed Markdown), and `structured` (machine-readable JSON). Use `token_budget` to cap approximate output length in tokens.
+     * @description Returns the content of a VFS file at the given path. Three output formats are supported: `narrative` (full Markdown, default), `compact` (condensed Markdown), and `structured` (machine-readable JSON). Use `token_budget` to cap approximate output length in tokens in `narrative` or `compact`; a `structured` read refuses it with a 400, since cut JSON does not parse.
      */
     get: operations["read-vfs"];
     put?: never;
@@ -690,6 +712,82 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description One entity's identity, as an identity layer compared it. In `identity-incomplete` evidence a side is absent when it was not enriched. */
+    ComparedIdentity: {
+      /** @description The identity as one line, e.g. `metformin / sitagliptin, oral`. Absent when the identity names nothing. */
+      display?: string;
+      /** @description The identity itself, shaped by `type`: a `MedicationIdentity` for a `medication`, and a `LabIdentity` for a `laboratory`. */
+      identity: components["schemas"]["MedicationIdentity"] | components["schemas"]["LabIdentity"];
+    };
+    /** @description What identifies a medication: its ingredients, its route, and for `other` the product's dose forms. Depending on how it was ingested, a medication record carries its own, and a fact the one its members share. Such a fact is returned as its identity, codes, status and effective period, and leaves its dose, route text and dates on its members. Its `display` then reads as its identity, and it carries none when no identity was found. */
+    MedicationIdentity: {
+      /** @description Each RxNorm ingredient, sorted by code. A salt or ester is named by its precise ingredient when its ingredient comes in several, and any other ingredient by itself: metformin hydrochloride, metformin's only salt, is named metformin. */
+      ingredients: {
+        system: string;
+        code: string;
+        display?: string;
+      }[];
+      route?: components["schemas"]["MedicationRoute"];
+      /** @description The product's RxNorm dose forms, sorted by code. Only for `other`, and absent when unknown. */
+      doseForms?: {
+        system: string;
+        code: string;
+        display?: string;
+      }[];
+    };
+    /**
+     * @description A route group, or `other` for a route outside every group. Absent from an identity when the route is unknown.
+     * @enum {string}
+     */
+    MedicationRoute:
+      | "oral"
+      | "rectal"
+      | "sublingual"
+      | "buccal"
+      | "nasogastric"
+      | "intramuscular"
+      | "intravenous"
+      | "subcutaneous"
+      | "intradermal"
+      | "intrathecal"
+      | "intraperitoneal"
+      | "intra-articular"
+      | "intraosseous"
+      | "hemodialysis"
+      | "urethral"
+      | "intrauterine"
+      | "intraocular"
+      | "intravesical"
+      | "topical"
+      | "transdermal"
+      | "ophthalmic"
+      | "otic"
+      | "nasal"
+      | "vaginal"
+      | "inhalation"
+      | "nebulization"
+      | "other";
+    /** @description What makes two lab results the same lab: their LOINC component, specimen and property. Two LOINC tests with the same parts are one lab. Depending on how it was ingested, a laboratory record carries it once a step identified it. */
+    LabIdentity: {
+      /** @description The LOINC component: what is measured. */
+      component: {
+        system: string;
+        code: string;
+        display?: string;
+      };
+      /** @description The LOINC system: what the specimen is. */
+      specimen: {
+        system: string;
+        code: string;
+        display?: string;
+      };
+      /** @description The LOINC property: the kind of quantity. */
+      property: {
+        system: string;
+        code: string;
+        display?: string;
+      };
+    };
     /** @description Identity and status of the running service: its name, whether it can serve requests, and the build it came from. Build identity is what this process resolved at startup, which for edge builds is more specific than any released version. */
     ServiceInfo: {
       /** @description Display name of the service. */
@@ -951,7 +1049,13 @@ export interface components {
      * @enum {string}
      */
     IngestionSource:
-      "fhir/r4" | "fhir/r5" | "cda/r2" | "session/v1" | "batch/legacy" | "document/legacy";
+      | "fhir/r4"
+      | "fhir/r5"
+      | "cda/r2"
+      | "session/v1"
+      | "batch/legacy"
+      | "document/legacy"
+      | "file/v1";
     /**
      * @description Where this submission stands, across all its work.
      * @enum {string}
@@ -971,16 +1075,16 @@ export interface components {
     /** @description What the submission held. Absent when it was not recorded. */
     IngestionIntake: {
       /**
-       * @description The sub-unit of this item: resources in a bundle, sections in a document, messages in a session.
+       * @description The sub-unit of this item: resources in a bundle, sections in a document, messages in a session, pages in a file, or the file itself when it was rejected.
        * @enum {string}
        */
-      unit: "resource" | "section" | "message";
+      unit: "resource" | "section" | "message" | "page" | "file";
       /** @description Items of `unit` this one carried. */
       received: number;
       /** @description Grouped by kind and outcome. */
       entries: {
         /**
-         * @description A FHIR `resourceType`, a CDA section code — your own token, echoed back.
+         * @description What was counted: a FHIR `resourceType` or a CDA section code. For a session: a message's role. For a file: `page`, or the media type of a rejected file.
          * @example ServiceRequest
          */
         kind: string;
@@ -991,11 +1095,19 @@ export interface components {
         label?: string;
         /** @description How many items of this kind and outcome. */
         count: number;
+        /** @description Present on a file's `ignored` page entries: the numbers of those pages, from 1, in ascending order. As many as `count`. */
+        pageNumbers?: number[];
         outcome: components["schemas"]["IngestionItemOutcome"];
         reason?: components["schemas"]["IngestionIgnoreReason"];
+        limit?: components["schemas"]["IngestionLimit"];
       }[];
       /** @description Present on `message` items: the session the conversation was stored under — the `sessionId` it declared, or the one generated for it. Use it to continue the session or read its memories. */
       sessionId?: string;
+      /**
+       * @description Present on `page` and `file` items: the file's name as uploaded.
+       * @example labs.pdf
+       */
+      filename?: string;
     }[];
     /**
      * @description structured: clinical detail was read from it. text_only: kept, but as prose — no structured detail was read. ignored: not used at all.
@@ -1006,7 +1118,23 @@ export interface components {
      * @description Present only when `outcome` is `ignored`.
      * @enum {string}
      */
-    IngestionIgnoreReason: "unsupported" | "unusable" | "empty";
+    IngestionIgnoreReason: "unsupported" | "unusable" | "empty" | "over_limit";
+    /**
+     * @description Present on an `over_limit` entry when the limit is known: the limit it is over.
+     * @example {
+     *       "name": "pages_per_file",
+     *       "value": 40
+     *     }
+     */
+    IngestionLimit: {
+      /**
+       * @description file_bytes: one file's size, in bytes. pages_per_file: one file's page count.
+       * @enum {string}
+       */
+      name: "file_bytes" | "pages_per_file";
+      /** @description The most the limit allows, in its unit. */
+      value: number;
+    };
     /** @description A FHIR Bundle or a single FHIR resource. */
     IngestFhirBody: {
       /**
@@ -1127,6 +1255,8 @@ export interface components {
         type: "directory" | "file";
         /** @description Short content preview for file nodes. Absent for directories. */
         preview?: string;
+        /** @description Experimental: how many items a directory holds, as its preview counts them. Absent when the directory has no count. May change or disappear in any release. */
+        countHint?: number;
       }[];
       /** @description Full content of the file node. Present when type is `file`, absent for directories. */
       content?: string;
@@ -1673,56 +1803,38 @@ export interface components {
             };
             /** @description The ingestion request that introduced this row. */
             ingestionId: string;
+          }
+        | {
+            identity?: components["schemas"]["LabIdentity"];
+            /** @description The LOINC test the record's identity was read from; present with the identity. */
+            test?: {
+              system: string;
+              code: string;
+              display?: string;
+            };
+            identityEvidence?: components["schemas"]["LabIdentityEvidence"];
+            /** @description Where this fact was extracted from. */
+            source: {
+              /**
+               * @description Format of the source record.
+               * @enum {string}
+               */
+              type: "fhir" | "cda" | "document" | "patient-reported";
+              /** @description System or process that produced the source record. */
+              origin: string;
+              /** @description Reference to the source record (e.g. "Condition/abc"). */
+              ref: string;
+              /** @description ISO 8601 timestamp when the source record was last updated at its origin, or null when unknown. */
+              recordedAt: string | null;
+              /** @description ISO 8601 timestamp when this record was ingested. */
+              ingestedAt: string;
+            };
+            /** @description The ingestion request that introduced this row. */
+            ingestionId: string;
+            /** @enum {string} */
+            type: "laboratory";
           };
     };
-    /** @description What identifies a medication: its ingredients, its route, and for `other` the product's dose forms. Depending on how it was ingested, a medication record carries its own, and a fact the one its members share. Such a fact is returned as its identity, codes, status and effective period, and leaves its dose, route text and dates on its members. Its `display` then reads as its identity, and it carries none when no identity was found. */
-    MedicationIdentity: {
-      /** @description Each RxNorm ingredient, at its precise grain when it is given as a salt or ester, sorted by code. */
-      ingredients: {
-        system: string;
-        code: string;
-        display?: string;
-      }[];
-      route?: components["schemas"]["MedicationRoute"];
-      /** @description The product's RxNorm dose forms, sorted by code. Only for `other`, and absent when unknown. */
-      doseForms?: {
-        system: string;
-        code: string;
-        display?: string;
-      }[];
-    };
-    /**
-     * @description A route group, or `other` for a route outside every group. Absent from an identity when the route is unknown.
-     * @enum {string}
-     */
-    MedicationRoute:
-      | "oral"
-      | "rectal"
-      | "sublingual"
-      | "buccal"
-      | "nasogastric"
-      | "intramuscular"
-      | "intravenous"
-      | "subcutaneous"
-      | "intradermal"
-      | "intrathecal"
-      | "intraperitoneal"
-      | "intra-articular"
-      | "intraosseous"
-      | "hemodialysis"
-      | "urethral"
-      | "intrauterine"
-      | "intraocular"
-      | "intravesical"
-      | "topical"
-      | "transdermal"
-      | "ophthalmic"
-      | "otic"
-      | "nasal"
-      | "vaginal"
-      | "inhalation"
-      | "nebulization"
-      | "other";
     /** @description How each part of a medication record's identity was decided. `ingredients` and `doseForms` are absent when no lookup was stored for them. Depending on how it was ingested, a medication record carries it. */
     MedicationIdentityEvidence: {
       ingredients?: components["schemas"]["MedicationConceptEvidence"];
@@ -1752,7 +1864,7 @@ export interface components {
                 code: string;
                 display?: string;
               };
-              /** @description Its precise forms, such as an ingredient's salts or esters. Empty when the vocabulary names none. */
+              /** @description Its precise forms, such as an ingredient's salts or esters. Empty when the vocabulary names none, or when the ingredient comes in only one form. */
               precise: {
                 system: string;
                 code: string;
@@ -1826,7 +1938,7 @@ export interface components {
                     code: string;
                     display?: string;
                   };
-                  /** @description Its precise forms, such as an ingredient's salts or esters. Empty when the vocabulary names none. */
+                  /** @description Its precise forms, such as an ingredient's salts or esters. Empty when the vocabulary names none, or when the ingredient comes in only one form. */
                   precise: {
                     system: string;
                     code: string;
@@ -1836,7 +1948,7 @@ export interface components {
               }
           )[];
         };
-    /** @description One step's decision about a medication record's route: the route it named and how. `code-match` reads the product's dose form, `phrase-match` the record's texts, `evaluation` and `judgement` ask a model. A model's decision below its confidence threshold, or one the model is not sure of, stays as evidence without giving the route. */
+    /** @description One step's decision about a medication record's route: the route it named and how. `code-match` reads the product's dose form, `phrase-match` the record's texts, `evaluation` and `judgement` ask a model. A model's decision below its confidence threshold, or one the model is not sure of, stays as evidence without giving the route. An `evaluation` with no `route` answered that the record does not say how the medication is given. */
     MedicationRouteEvidence:
       | {
           route: components["schemas"]["MedicationRoute"];
@@ -1862,10 +1974,10 @@ export interface components {
           }[];
         }
       | {
-          route: components["schemas"]["MedicationRoute"];
+          route?: components["schemas"]["MedicationRoute"];
           /** @enum {string} */
           method: "evaluation";
-          /** @description The probability the model gave this route, from 0 to 1. */
+          /** @description The probability the model assigned to its answer, from 0 to 1. With no `route`, the answer is that the record does not say how the medication is given. */
           confidence: number;
           model: {
             /** @description Model provider identifier. */
@@ -1906,6 +2018,127 @@ export interface components {
           evidence: string[];
           /** @description Why the model named this route. */
           reasoning: string;
+        };
+    /** @description How a laboratory record's identity was decided. `identified` names the step that decided it: `code-match` reads the record's own code, `evaluation` asks a model. `excluded` rules the record out as a lab result, and `incomplete` leaves it with no identity. Depending on how it was ingested, a laboratory record carries it. */
+    LabIdentityEvidence:
+      | (
+          | {
+              /** @enum {string} */
+              status: "identified";
+              /** @enum {string} */
+              method: "code-match";
+            }
+          | {
+              /** @enum {string} */
+              status: "identified";
+              /** @enum {string} */
+              method: "evaluation";
+              /** @description The LOINC code of the test the model chose. */
+              code: string;
+              /** @description The probability the model assigned to its answer, from 0 to 1. */
+              confidence: number;
+              model: {
+                /** @description Model provider identifier. */
+                provider: string;
+                /** @description Exact provider model identifier. */
+                model: string;
+                /** @description Provider model version when it is distinct from the model identifier. */
+                version?: string;
+              };
+              /** @description The tests the model chose from. */
+              evidence: {
+                /** @description The candidate test's LOINC code. */
+                code: string;
+                /**
+                 * @description Where the candidate came from: the panel's tests (`panel-member`, `panel-by-name`), a search by the result's or its panel's name, or another form of a found test's analyte (`other-form`).
+                 * @enum {string}
+                 */
+                source:
+                  | "panel-member"
+                  | "panel-by-name"
+                  | "name-search"
+                  | "order-name-search"
+                  | "other-form";
+                /**
+                 * @description What in the record rules the candidate out; absent when nothing does.
+                 * @enum {string}
+                 */
+                contradictedBy?: "unit" | "specimen" | "count-or-percent" | "class";
+              }[];
+            }
+        )
+      | {
+          /** @enum {string} */
+          status: "excluded";
+          /**
+           * @description Why the record is not a lab result: it names where the specimen came from, the test was not done, it is an order or workflow status, or it is a field of a form.
+           * @enum {string}
+           */
+          reason: "specimen-source" | "not-performed" | "workflow-flag" | "form-field";
+        }
+      | {
+          /** @enum {string} */
+          status: "incomplete";
+          /**
+           * @description Why the code step left the record: it has no code (`no-code`), its code is not a LOINC code the lookup holds (`not-loinc`, `unserved-system`, `malformed-code`, `unknown-code`), its codes name different tests (`codes-disagree`), its test has no parts (`no-parts`), or its test is deprecated (`retired`).
+           * @enum {string}
+           */
+          reason:
+            | "no-code"
+            | "not-loinc"
+            | "unserved-system"
+            | "malformed-code"
+            | "unknown-code"
+            | "codes-disagree"
+            | "no-parts"
+            | "retired";
+          /**
+           * @description Why the model step left the record: no test was found to offer it (`no-candidates`), the record has no value (`no-value`), the model chose none of the tests (`model-none`), it was not sure enough (`below-threshold`), the record contradicts the test it chose (`contradicted`), it gave no answer (`no-answer`), or the question was too long to send (`input-too-long`). Absent when that step has not run.
+           * @enum {string}
+           */
+          modelReason?:
+            | "no-candidates"
+            | "no-value"
+            | "model-none"
+            | "below-threshold"
+            | "contradicted"
+            | "no-answer"
+            | "input-too-long";
+          /** @description The model's answer, kept when it was not used. */
+          evaluation?: {
+            /** @description The LOINC code of the test the model chose; absent when it chose none. */
+            code?: string;
+            /** @description The probability the model assigned to its answer, from 0 to 1. */
+            confidence: number;
+            model: {
+              /** @description Model provider identifier. */
+              provider: string;
+              /** @description Exact provider model identifier. */
+              model: string;
+              /** @description Provider model version when it is distinct from the model identifier. */
+              version?: string;
+            };
+            /** @description The tests the model chose from. */
+            evidence: {
+              /** @description The candidate test's LOINC code. */
+              code: string;
+              /**
+               * @description Where the candidate came from: the panel's tests (`panel-member`, `panel-by-name`), a search by the result's or its panel's name, or another form of a found test's analyte (`other-form`).
+               * @enum {string}
+               */
+              source:
+                | "panel-member"
+                | "panel-by-name"
+                | "name-search"
+                | "order-name-search"
+                | "other-form";
+              /**
+               * @description What in the record rules the candidate out; absent when nothing does.
+               * @enum {string}
+               */
+              contradictedBy?: "unit" | "specimen" | "count-or-percent" | "class";
+            }[];
+          };
         };
     /** @description A `fact` node in the patient context graph. */
     FactNode: {
@@ -2314,6 +2547,16 @@ export interface components {
               extractedFactId: string;
             }[];
             fieldVerdicts: components["schemas"]["FactConflicts"];
+          }
+        | {
+            /** @description Every extracted fact this fact was projected from. */
+            members: {
+              /** @description Id of the `extracted_fact` node this member traces to (`ef_...`). */
+              extractedFactId: string;
+            }[];
+            fieldVerdicts: components["schemas"]["FactConflicts"];
+            /** @enum {string} */
+            type: "laboratory";
           };
     };
     /** @description One verdict per field decided across the members, keyed by the field it settled. A field every member agreed on still carries a verdict, with an empty `conflict`. */
@@ -2466,6 +2709,7 @@ export interface components {
           | "demographic"
           | "insurance"
           | "directive"
+          | "laboratory"
         )[];
         /** @description Clinical-event types this narrative plausibly concerns. */
         boundEventTypes: ("encounter" | "observation" | "procedure" | "medication_event")[];
@@ -2993,27 +3237,75 @@ export interface components {
             }
           | {
               /** @enum {string} */
-              layer: "identity";
-              a: components["schemas"]["MedicationIdentity"] & unknown;
-              b: components["schemas"]["MedicationIdentity"] & unknown;
+              kind: "identity-match";
+              /**
+               * @description The fact type whose identities were compared.
+               * @enum {string}
+               */
+              type:
+                | "condition"
+                | "medication"
+                | "allergy"
+                | "family_history"
+                | "social_history"
+                | "immunization"
+                | "device"
+                | "demographic"
+                | "insurance"
+                | "directive"
+                | "laboratory";
               /** @enum {string} */
-              kind: "medication-identity-match";
+              layer: "identity";
+              a: components["schemas"]["ComparedIdentity"];
+              b: components["schemas"]["ComparedIdentity"];
             }
           | {
               /** @enum {string} */
-              layer: "identity";
-              a: components["schemas"]["MedicationIdentity"] & unknown;
-              b: components["schemas"]["MedicationIdentity"] & unknown;
+              kind: "identity-mismatch";
+              /**
+               * @description The fact type whose identities were compared.
+               * @enum {string}
+               */
+              type:
+                | "condition"
+                | "medication"
+                | "allergy"
+                | "family_history"
+                | "social_history"
+                | "immunization"
+                | "device"
+                | "demographic"
+                | "insurance"
+                | "directive"
+                | "laboratory";
               /** @enum {string} */
-              kind: "medication-identity-mismatch";
+              layer: "identity";
+              a: components["schemas"]["ComparedIdentity"];
+              b: components["schemas"]["ComparedIdentity"];
             }
           | {
               /** @enum {string} */
-              layer: "identity";
-              a?: components["schemas"]["MedicationIdentity"] & unknown;
-              b?: components["schemas"]["MedicationIdentity"] & unknown;
+              kind: "identity-incomplete";
+              /**
+               * @description The fact type whose identities were compared.
+               * @enum {string}
+               */
+              type:
+                | "condition"
+                | "medication"
+                | "allergy"
+                | "family_history"
+                | "social_history"
+                | "immunization"
+                | "device"
+                | "demographic"
+                | "insurance"
+                | "directive"
+                | "laboratory";
               /** @enum {string} */
-              kind: "medication-identity-incomplete";
+              layer: "identity";
+              a?: components["schemas"]["ComparedIdentity"];
+              b?: components["schemas"]["ComparedIdentity"];
             }
           | {
               /** @enum {string} */
@@ -3430,6 +3722,17 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "name": "Clinia Context Engine",
+           *       "status": "degraded",
+           *       "version": {
+           *         "number": "1.0.0",
+           *         "buildSha": "0123456789abcdef0123456789abcdef01234567",
+           *         "buildDate": "2026-01-01T00:00:00Z"
+           *       }
+           *     }
+           */
           "application/json": components["schemas"]["ServiceInfo"];
         };
       };
@@ -3487,6 +3790,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3519,6 +3829,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3549,6 +3866,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3586,6 +3910,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3622,6 +3953,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3659,6 +3997,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3668,15 +4013,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ApiError"];
-        };
-      };
-      /** @description Resource could not be processed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3714,6 +4057,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3723,15 +4073,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ApiError"];
-        };
-      };
-      /** @description Resource could not be processed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3772,6 +4120,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3781,15 +4136,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ApiError"];
-        };
-      };
-      /** @description Document could not be processed */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3826,6 +4179,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3835,6 +4195,156 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+    };
+  };
+  "ingest-files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID of the patient */
+        patientId: string;
+      };
+      cookie?: never;
+    };
+    /** @description The files, one `files` part each. */
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** @description One part per file: PDF, TIFF, JPEG or PNG. */
+          files: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Submission accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ingestion"];
+        };
+      };
+      /** @description The request carries no file, or its multipart body is malformed */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description File ingestion is not enabled for this workspace */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 403,
+           *       "type": "PERMISSION_DENIED",
+           *       "message": "the credentials do not grant access to this resource"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description Patient not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description The request is over a submission limit, in bytes or in files; nothing was stored. Split it into smaller requests and resubmit. */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 413,
+           *       "type": "CONTENT_TOO_LARGE",
+           *       "message": "the request body is too large"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description The body is not multipart/form-data */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 415,
+           *       "type": "UNSUPPORTED_MEDIA_TYPE",
+           *       "message": "the request content type is not supported"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description Text extraction failed; nothing was stored */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 502,
+           *       "type": "INTERNAL",
+           *       "message": "an upstream service failed"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description Text extraction ran past its deadline; nothing was stored */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 504,
+           *       "type": "INTERNAL",
+           *       "message": "an upstream service timed out"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3903,6 +4413,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3935,6 +4452,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -3969,6 +4493,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4012,6 +4543,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4021,6 +4559,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4065,6 +4610,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4074,6 +4626,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4117,6 +4676,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4154,6 +4720,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4189,6 +4762,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4197,11 +4777,11 @@ export interface operations {
   "read-vfs": {
     parameters: {
       query?: {
-        /** @description VFS path of the file to read, relative to the patient root (e.g. `/conditions/active`). Defaults to the root when omitted. */
+        /** @description VFS path to read, a file or a directory, relative to the patient root (e.g. `/conditions/active`). Defaults to the root when omitted. */
         path?: string;
         /** @description Output format. `narrative` (default) returns full Markdown; `compact` returns condensed Markdown; `structured` returns machine-readable JSON. */
         format?: "narrative" | "structured" | "compact";
-        /** @description Approximate token budget for the response */
+        /** @description Approximate token budget for the response. Not allowed with `format=structured`. */
         token_budget?: number;
       };
       header?: never;
@@ -4222,12 +4802,35 @@ export interface operations {
           "application/json": components["schemas"]["ReadResponse"];
         };
       };
+      /** @description `format` is not a supported format, `token_budget` is not a positive integer, or `token_budget` was given with `format=structured` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
       /** @description Patient or path not found */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4271,6 +4874,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4280,6 +4890,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4326,6 +4943,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4362,6 +4986,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4371,6 +5002,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4412,6 +5050,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4421,6 +5066,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4478,7 +5130,8 @@ export interface operations {
                     | "device"
                     | "demographic"
                     | "insurance"
-                    | "directive";
+                    | "directive"
+                    | "laboratory";
                 }
               | {
                   /** @description Matches any of these values. At most 500. */
@@ -4493,6 +5146,7 @@ export interface operations {
                     | "demographic"
                     | "insurance"
                     | "directive"
+                    | "laboratory"
                   )[];
                 };
             /** @description Restrict to facts extracted by this ingestion request. */
@@ -4520,6 +5174,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4529,6 +5190,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4598,7 +5266,8 @@ export interface operations {
                     | "device"
                     | "demographic"
                     | "insurance"
-                    | "directive";
+                    | "directive"
+                    | "laboratory";
                 }
               | {
                   /** @description Matches any of these values. At most 500. */
@@ -4613,6 +5282,7 @@ export interface operations {
                     | "demographic"
                     | "insurance"
                     | "directive"
+                    | "laboratory"
                   )[];
                 };
           };
@@ -4635,6 +5305,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4644,6 +5321,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4719,6 +5403,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4728,6 +5419,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4798,6 +5496,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4807,6 +5512,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4874,6 +5586,7 @@ export interface operations {
                     | "demographic"
                     | "insurance"
                     | "directive"
+                    | "laboratory"
                   )[];
                 }
               | {
@@ -4889,6 +5602,7 @@ export interface operations {
                     | "demographic"
                     | "insurance"
                     | "directive"
+                    | "laboratory"
                   )[];
                 };
             /** @description Restrict to narratives bound to these clinical-event types. */
@@ -4926,6 +5640,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -4935,6 +5656,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5020,6 +5748,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5029,6 +5764,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5107,6 +5849,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5116,6 +5865,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5195,6 +5951,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5204,6 +5967,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5262,6 +6032,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5271,6 +6048,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5318,6 +6102,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5327,6 +6118,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5441,6 +6239,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };
@@ -5450,6 +6255,13 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
           "application/json": components["schemas"]["ApiError"];
         };
       };

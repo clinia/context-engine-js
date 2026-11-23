@@ -1,3 +1,12 @@
+/** A part the spec types as a string, which can also be a `Blob` or `File`. */
+type Part<V> = V extends string ? string | Blob : V extends readonly (infer I)[] ? Part<I>[] : V;
+
+/**
+ * A `multipart/form-data` body's object form, as a method takes it: every part the spec types as
+ * a string (`format: binary` included) can also be a `Blob` or `File`.
+ */
+export type FormDataBody<T> = { [K in keyof T]: Part<T[K]> };
+
 /**
  * A `multipart/form-data` request body, built from the object form of the schema.
  *

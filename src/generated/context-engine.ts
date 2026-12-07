@@ -215,6 +215,8 @@ export interface paths {
      * Ingest files
      * @description Submits PDF, TIFF, JPEG or PNG files as `multipart/form-data`, one `files` part per file. Text is extracted page by page before the response is returned.
      *
+     *     A request holds at most 5 files and 64 MB in total; over either limit it is answered `413` and nothing is stored. A file over 64 MB or 50 pages is skipped and its `intake` entry is `ignored` with reason `over_limit`, while the other files are still ingested.
+     *
      *     The response is a receipt: ingestion continues after it is returned, so poll the ingestion to follow it. `intake` comes back index-aligned with the files you sent. If text extraction fails or runs past its deadline, the request is rejected and nothing is stored.
      */
     post: operations["ingest-files"];
@@ -1805,6 +1807,16 @@ export interface components {
             ingestionId: string;
           }
         | {
+            /** @description Human-readable label — condition name, drug name, vaccine name, etc. */
+            display: string;
+            /** @description Clinical codes for this fact (SNOMED, ICD-10, RxNorm, CVX…). More than one when multiple coding systems apply. */
+            codes?: {
+              system: string;
+              code: string;
+              display?: string;
+            }[];
+            /** @description ISO date when the source entry was clinically recorded, from FHIR recordedDate/dateAsserted/recorded/FamilyMemberHistory.date or CDA entry/section author/time. */
+            authoredAt?: string;
             identity?: components["schemas"]["LabIdentity"];
             /** @description The LOINC test the record's identity was read from; present with the identity. */
             test?: {
@@ -1813,6 +1825,10 @@ export interface components {
               display?: string;
             };
             identityEvidence?: components["schemas"]["LabIdentityEvidence"];
+            /** @description ISO date when it happened, for something that happened at a point in time. */
+            occurredAt?: string;
+            /** @description ISO date when the result was released, which comes after it was measured. */
+            issuedAt?: string;
             /** @description Where this fact was extracted from. */
             source: {
               /**
@@ -1833,6 +1849,51 @@ export interface components {
             ingestionId: string;
             /** @enum {string} */
             type: "laboratory";
+          }
+        | {
+            /** @description Human-readable label — condition name, drug name, vaccine name, etc. */
+            display: string;
+            /** @description Clinical codes for this fact (SNOMED, ICD-10, RxNorm, CVX…). More than one when multiple coding systems apply. */
+            codes?: {
+              system: string;
+              code: string;
+              display?: string;
+            }[];
+            /** @description ISO date when the source entry was clinically recorded, from FHIR recordedDate/dateAsserted/recorded/FamilyMemberHistory.date or CDA entry/section author/time. */
+            authoredAt?: string;
+            /** @description When the fact held: `start` is when it became active, `end` when it ended or was resolved. */
+            effectivePeriod?: {
+              /** @description ISO date when it began. */
+              start?: string;
+              /** @description ISO date when it ended. */
+              end?: string;
+            };
+            /** @description The laboratories reported in this panel, each by its `source.ref` within the panel's own source, e.g. `Observation/abc`. Empty when the source names none that can be followed. */
+            members: string[];
+            /** @description ISO date when it happened, for something that happened at a point in time. */
+            occurredAt?: string;
+            /** @description ISO date when the result was released, which comes after it was measured. */
+            issuedAt?: string;
+            /** @description Where this fact was extracted from. */
+            source: {
+              /**
+               * @description Format of the source record.
+               * @enum {string}
+               */
+              type: "fhir" | "cda" | "document" | "patient-reported";
+              /** @description System or process that produced the source record. */
+              origin: string;
+              /** @description Reference to the source record (e.g. "Condition/abc"). */
+              ref: string;
+              /** @description ISO 8601 timestamp when the source record was last updated at its origin, or null when unknown. */
+              recordedAt: string | null;
+              /** @description ISO 8601 timestamp when this record was ingested. */
+              ingestedAt: string;
+            };
+            /** @description The ingestion request that introduced this row. */
+            ingestionId: string;
+            /** @enum {string} */
+            type: "panel";
           };
     };
     /** @description How each part of a medication record's identity was decided. `ingredients` and `doseForms` are absent when no lookup was stored for them. Depending on how it was ingested, a medication record carries it. */
@@ -2063,7 +2124,8 @@ export interface components {
                  * @description What in the record rules the candidate out; absent when nothing does.
                  * @enum {string}
                  */
-                contradictedBy?: "unit" | "specimen" | "count-or-percent" | "class";
+                contradictedBy?:
+                  "unit" | "specimen" | "count-or-percent" | "class" | "other-subject";
               }[];
             }
         )
@@ -2071,10 +2133,22 @@ export interface components {
           /** @enum {string} */
           status: "excluded";
           /**
-           * @description Why the record is not a lab result: it names where the specimen came from, the test was not done, it is an order or workflow status, or it is a field of a form.
+           * @description Why the record is not a lab result: it names where the specimen came from, the test was not done, it is an order or workflow status, a field of a form or of a blood product, a setting of a blood-gas device, a section of a report or a note on what kind of result another row holds, its value is a placeholder or points to a scanned report, its LOINC code names something other than a lab test, or a test on something other than the patient, such as a unit of blood product or a donor.
            * @enum {string}
            */
-          reason: "specimen-source" | "not-performed" | "workflow-flag" | "form-field";
+          reason:
+            | "specimen-source"
+            | "not-performed"
+            | "workflow-flag"
+            | "form-field"
+            | "blood-bank-field"
+            | "device-setting"
+            | "report-section"
+            | "result-metadata"
+            | "placeholder"
+            | "scanned-report"
+            | "not-a-lab-test"
+            | "other-subject";
         }
       | {
           /** @enum {string} */
@@ -2136,7 +2210,7 @@ export interface components {
                * @description What in the record rules the candidate out; absent when nothing does.
                * @enum {string}
                */
-              contradictedBy?: "unit" | "specimen" | "count-or-percent" | "class";
+              contradictedBy?: "unit" | "specimen" | "count-or-percent" | "class" | "other-subject";
             }[];
           };
         };
@@ -2549,6 +2623,43 @@ export interface components {
             fieldVerdicts: components["schemas"]["FactConflicts"];
           }
         | {
+            /** @description Human-readable label — condition name, drug name, vaccine name, etc. */
+            display: string;
+            /** @description Clinical codes for this fact (SNOMED, ICD-10, RxNorm, CVX…). More than one when multiple coding systems apply. */
+            codes?: {
+              system: string;
+              code: string;
+              display?: string;
+            }[];
+            /** @description ISO date when the source entry was clinically recorded, from FHIR recordedDate/dateAsserted/recorded/FamilyMemberHistory.date or CDA entry/section author/time. */
+            authoredAt?: string;
+            /** @description Every result of this laboratory, oldest first, its undated results last. */
+            trend: {
+              /** @description Id of the `extracted_fact` node this result was read from (`ef_...`). */
+              extractedLabId: string;
+              /** @description What this result calls its test. */
+              display?: string;
+              /**
+               * Format: date-time
+               * @description When the specimen was collected.
+               */
+              collectedAt?: string;
+              /** @description The result as the source wrote it, e.g. '8.9'. */
+              value?: string;
+              /** @description The unit of `value`, e.g. 'mmol/L'. */
+              unit?: string;
+              /** @description The reference range as the source wrote it. */
+              referenceRange?: string;
+              interpretations?: (
+                "critical-high" | "critical-low" | "high" | "low" | "normal" | "absent" | "unknown"
+              )[];
+              /** @description The LOINC test its member was identified as. */
+              test?: {
+                system: string;
+                code: string;
+                display: string;
+              };
+            }[];
             /** @description Every extracted fact this fact was projected from. */
             members: {
               /** @description Id of the `extracted_fact` node this member traces to (`ef_...`). */
@@ -4221,7 +4332,7 @@ export interface operations {
     requestBody: {
       content: {
         "multipart/form-data": {
-          /** @description One part per file: PDF, TIFF, JPEG or PNG. */
+          /** @description One part per file: PDF, TIFF, JPEG or PNG. At most 5 files, each up to 64 MB and 50 pages. */
           files: string[];
         };
       };
@@ -4284,7 +4395,7 @@ export interface operations {
           "application/json": components["schemas"]["ApiError"];
         };
       };
-      /** @description The request is over a submission limit, in bytes or in files; nothing was stored. Split it into smaller requests and resubmit. */
+      /** @description The request is over 5 files or 64 MB in total; nothing was stored. Split it into smaller requests and resubmit. */
       413: {
         headers: {
           [name: string]: unknown;
@@ -5113,7 +5224,7 @@ export interface operations {
                   /** @description Matches any of these values. At most 500. */
                   any: string[];
                 };
-            /** @description Restrict to this fact type. */
+            /** @description Restrict to this extracted fact type, `panel` included. */
             type?:
               | {
                   /**
@@ -5131,7 +5242,8 @@ export interface operations {
                     | "demographic"
                     | "insurance"
                     | "directive"
-                    | "laboratory";
+                    | "laboratory"
+                    | "panel";
                 }
               | {
                   /** @description Matches any of these values. At most 500. */
@@ -5147,6 +5259,7 @@ export interface operations {
                     | "insurance"
                     | "directive"
                     | "laboratory"
+                    | "panel"
                   )[];
                 };
             /** @description Restrict to facts extracted by this ingestion request. */

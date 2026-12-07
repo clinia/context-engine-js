@@ -1,6 +1,6 @@
 {
   "name": "@clinia/context-engine-js",
-  "version": "0.11.0",
+  "version": "1.0.0",
   "description": "TypeScript client for the Clinia Context Engine",
   "keywords": [
     "clinia",
@@ -54,5 +54,5 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.0.0"
   },
-  "packageManager": "pnpm@12.18.0"
+  "packageManager": "pnpm@12.22.0"
 }

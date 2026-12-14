@@ -39,6 +39,62 @@ export class IngestResource {
     });
   }
 
+  /**
+   * Technical preview.
+   *
+   * @experimental
+   */
+  deleteFhirR4(patientId: string, resourceType: string, id: string) {
+    return this.#http.DELETE("/v1/patients/{patientId}/ingestions/fhir/r4/{resourceType}/{id}", {
+      params: { path: { patientId, resourceType, id } },
+    });
+  }
+
+  /**
+   * Technical preview.
+   *
+   * @experimental
+   */
+  deleteFhirR5(patientId: string, resourceType: string, id: string) {
+    return this.#http.DELETE("/v1/patients/{patientId}/ingestions/fhir/r5/{resourceType}/{id}", {
+      params: { path: { patientId, resourceType, id } },
+    });
+  }
+
+  /**
+   * Technical preview.
+   *
+   * @experimental
+   */
+  deleteCdaR2Set(patientId: string, setId: string) {
+    return this.#http.DELETE("/v1/patients/{patientId}/ingestions/cda/r2/sets/{setId}", {
+      params: { path: { patientId, setId } },
+    });
+  }
+
+  /**
+   * Technical preview.
+   *
+   * @experimental
+   */
+  deleteCdaR2(patientId: string, documentId: string) {
+    return this.#http.DELETE(
+      "/v1/patients/{patientId}/ingestions/cda/r2/clinical-documents/{documentId}",
+      { params: { path: { patientId, documentId } } },
+    );
+  }
+
+  /**
+   * Technical preview.
+   *
+   * @experimental
+   */
+  deleteFile(patientId: string, fileId: string) {
+    return this.#http.DELETE("/v1/patients/{patientId}/ingestions/files/{fileId}", {
+      params: { path: { patientId, fileId } },
+    });
+  }
+
   ingestFhirR4(patientId: string, body: IngestFhirBody) {
     return this.#http.POST("/v1/patients/{patientId}/ingestions/fhir/r4", {
       params: { path: { patientId } },

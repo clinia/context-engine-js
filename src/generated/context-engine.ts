@@ -156,6 +156,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/patients/{patientId}/ingestions/fhir/r4/{resourceType}/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a FHIR R4 resource
+     * @description Deletes one FHIR R4 resource, identified by its `resourceType` and `id`. The response is a receipt: the patient graph changes once the ingestion settles, so poll the ingestion to follow it. Sending the resource again afterwards creates it anew.
+     */
+    delete: operations["delete-fhir-r4"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/patients/{patientId}/ingestions/fhir/r5/{resourceType}/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a FHIR R5 resource
+     * @description Deletes one FHIR R5 resource, identified by its `resourceType` and `id`. The response is a receipt: the patient graph changes once the ingestion settles, so poll the ingestion to follow it. Sending the resource again afterwards creates it anew.
+     */
+    delete: operations["delete-fhir-r5"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/patients/{patientId}/ingestions/cda/r2": {
     parameters: {
       query?: never;
@@ -173,6 +213,46 @@ export interface paths {
      */
     post: operations["ingest-cda-r2"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/patients/{patientId}/ingestions/cda/r2/sets/{setId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete every CDA R2 document of a set
+     * @description Deletes every CDA R2 document with this `setId`. A document sent without a `setId` is a set of its own, named by its `ClinicalDocument/id`. The response is a receipt: the patient graph changes once the ingestion settles, so poll the ingestion to follow it.
+     */
+    delete: operations["delete-cda-r2-set"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/patients/{patientId}/ingestions/cda/r2/clinical-documents/{documentId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a CDA R2 document
+     * @description Deletes one CDA R2 document, identified by its `ClinicalDocument/id`. Deleting the current revision of a set makes the previous one current. The response is a receipt: the patient graph changes once the ingestion settles, so poll the ingestion to follow it. Sending the document again afterwards creates it anew.
+     */
+    delete: operations["delete-cda-r2"];
     options?: never;
     head?: never;
     patch?: never;
@@ -217,10 +297,32 @@ export interface paths {
      *
      *     A request holds at most 5 files and 64 MB in total; over either limit it is answered `413` and nothing is stored. A file over 64 MB or 50 pages is skipped and its `intake` entry is `ignored` with reason `over_limit`, while the other files are still ingested.
      *
-     *     The response is a receipt: ingestion continues after it is returned, so poll the ingestion to follow it. `intake` comes back index-aligned with the files you sent. If text extraction fails or runs past its deadline, the request is rejected and nothing is stored.
+     *     Name each file with a `fileIds` field, one per file in the same order as `files`, such as the id of the document in your own system. Send a `fileIds` value for every file or for none; a file sent without one gets a generated id.
+     *
+     *     The response is a receipt: ingestion continues after it is returned, so poll the ingestion to follow it. `intake` comes back index-aligned with the files you sent, each item carrying its file's `fileId`. If text extraction fails or runs past its deadline, the request is rejected and nothing is stored.
      */
     post: operations["ingest-files"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/patients/{patientId}/ingestions/files/{fileId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a file
+     * @description Deletes one file, every version of it, identified by its `fileId`. The response is a receipt: the patient graph changes once the ingestion settles, so poll the ingestion to follow it. Sending a file under that `fileId` afterwards creates it anew.
+     */
+    delete: operations["delete-file"];
     options?: never;
     head?: never;
     patch?: never;
@@ -1022,13 +1124,13 @@ export interface components {
         reasoning: string;
       }[];
     };
-    /** @description One submission, whatever the item count — the receipt for a single request, and the only handle to keep. A receipt whose `staged` counts are all zero created no work, and `intake` says which of the two reasons it was: entries reading `ignored` mean nothing in the payload could be used, anything else means the content was already stored by an earlier submission — in which case `status` covers the work holding it, and can be `failed`. */
+    /** @description One submission, whatever the item count — the receipt for a single request, and the only handle to keep. A receipt whose `staged` counts are all zero created no work, and `intake` says why: entries reading `deleted` mean the submission deleted records, entries reading `ignored` mean nothing in the payload could be used, anything else means the content was already stored by an earlier submission — in which case `status` covers the work holding it, and can be `failed`. */
     Ingestion: {
       /** @description Stable unique identifier for this submission. */
       ingestionId: string;
       source: components["schemas"]["IngestionSource"];
-      /** @description Media type as received. */
-      mimeType: string;
+      /** @description Media type as received. Null for a delete, which has no body. */
+      mimeType: string | null;
       /** @description ISO 8601 timestamp when the submission was accepted. */
       receivedAt: string;
       status: components["schemas"]["IngestionStatus"];
@@ -1086,7 +1188,7 @@ export interface components {
       /** @description Grouped by kind and outcome. */
       entries: {
         /**
-         * @description What was counted: a FHIR `resourceType` or a CDA section code. For a session: a message's role. For a file: `page`, or the media type of a rejected file.
+         * @description What was counted: a FHIR `resourceType` or a CDA section code. For a session: a message's role. For a file: `page`, or the media type of a rejected file. For a deleted record: its FHIR `resourceType`, `ClinicalDocument` for a CDA document, or a file's media type.
          * @example ServiceRequest
          */
         kind: string;
@@ -1110,17 +1212,22 @@ export interface components {
        * @example labs.pdf
        */
       filename?: string;
+      /**
+       * @description Present on `page` and `file` items: the file's id, the `fileIds` value sent for it or the one generated for it.
+       * @example dms-55102
+       */
+      fileId?: string;
     }[];
     /**
-     * @description structured: clinical detail was read from it. text_only: kept, but as prose — no structured detail was read. ignored: not used at all.
+     * @description structured: clinical detail was read from it. text_only: kept, but as prose — no structured detail was read. ignored: not used at all. deleted: the submission deleted the patient's record of it.
      * @enum {string}
      */
-    IngestionItemOutcome: "structured" | "text_only" | "ignored";
+    IngestionItemOutcome: "structured" | "text_only" | "ignored" | "deleted";
     /**
      * @description Present only when `outcome` is `ignored`.
      * @enum {string}
      */
-    IngestionIgnoreReason: "unsupported" | "unusable" | "empty" | "over_limit";
+    IngestionIgnoreReason: "unsupported" | "unusable" | "empty" | "over_limit" | "not_found";
     /**
      * @description Present on an `over_limit` entry when the limit is known: the limit it is over.
      * @example {
@@ -3622,7 +3729,7 @@ export interface components {
           [key: string]: unknown;
         };
         /** @enum {string} */
-        source?:
+        source:
           | "explicit_reference"
           | "knowledge_base"
           | "temporal_inference"
@@ -4196,6 +4303,124 @@ export interface operations {
       };
     };
   };
+  "delete-fhir-r4": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID of the patient */
+        patientId: string;
+        /** @description `resourceType` of the resource. */
+        resourceType: string;
+        /** @description `id` of the resource, as it was sent. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Delete accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ingestion"];
+        };
+      };
+      /** @description `resourceType` or `id` is not valid FHIR */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description Patient not found, or the patient has no such resource or it is already deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+    };
+  };
+  "delete-fhir-r5": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID of the patient */
+        patientId: string;
+        /** @description `resourceType` of the resource. */
+        resourceType: string;
+        /** @description `id` of the resource, as it was sent. */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Delete accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ingestion"];
+        };
+      };
+      /** @description `resourceType` or `id` is not valid FHIR */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description Patient not found, or the patient has no such resource or it is already deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+    };
+  };
   "ingest-cda-r2": {
     parameters: {
       query?: never;
@@ -4242,6 +4467,120 @@ export interface operations {
         };
       };
       /** @description Patient not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+    };
+  };
+  "delete-cda-r2-set": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID of the patient */
+        patientId: string;
+        /** @description The documents' `setId` as an HL7 II URN: `urn:hl7ii:{root}:{extension}`, or `urn:oid:{root}` or `urn:uuid:{root}` for a root alone. Write the extension as the documents have it, and percent-encode the whole segment once, as for any path parameter; the clients do it for you. */
+        setId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Delete accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ingestion"];
+        };
+      };
+      /** @description `setId` is not an HL7 II URN */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description Patient not found, or the patient has no live document in the set */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+    };
+  };
+  "delete-cda-r2": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID of the patient */
+        patientId: string;
+        /** @description The document's `ClinicalDocument/id` as an HL7 II URN: `urn:hl7ii:{root}:{extension}`, or `urn:oid:{root}` or `urn:uuid:{root}` for a root alone. Write the extension as the document has it, and percent-encode the whole segment once, as for any path parameter; the clients do it for you. */
+        documentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Delete accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ingestion"];
+        };
+      };
+      /** @description `documentId` is not an HL7 II URN */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 400,
+           *       "type": "INVALID_ARGUMENT",
+           *       "message": "the request is invalid"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+      /** @description Patient not found, or the patient has no such document or it is already deleted */
       404: {
         headers: {
           [name: string]: unknown;
@@ -4328,12 +4667,14 @@ export interface operations {
       };
       cookie?: never;
     };
-    /** @description The files, one `files` part each. */
+    /** @description The files, one `files` part each, and their `fileIds`. */
     requestBody: {
       content: {
         "multipart/form-data": {
           /** @description One part per file: PDF, TIFF, JPEG or PNG. At most 5 files, each up to 64 MB and 50 pages. */
           files: string[];
+          /** @description One id per file, in the same order as `files`: all of them or none. Each is unique within the request. Without any, each file gets a generated id. */
+          fileIds?: string[];
         };
       };
     };
@@ -4347,7 +4688,7 @@ export interface operations {
           "application/json": components["schemas"]["Ingestion"];
         };
       };
-      /** @description The request carries no file, or its multipart body is malformed */
+      /** @description The request carries no file, its multipart body is malformed, or its `fileIds` do not give one valid, distinct id per file */
       400: {
         headers: {
           [name: string]: unknown;
@@ -4443,6 +4784,24 @@ export interface operations {
           "application/json": components["schemas"]["ApiError"];
         };
       };
+      /** @description The service is busy with other uploads; nothing was stored. Resubmit after `Retry-After` seconds. */
+      503: {
+        headers: {
+          /** @description Seconds to wait before resubmitting. */
+          "Retry-After"?: number;
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 503,
+           *       "type": "INTERNAL",
+           *       "message": "the service is unavailable"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
       /** @description Text extraction ran past its deadline; nothing was stored */
       504: {
         headers: {
@@ -4454,6 +4813,47 @@ export interface operations {
            *       "code": 504,
            *       "type": "INTERNAL",
            *       "message": "an upstream service timed out"
+           *     }
+           */
+          "application/json": components["schemas"]["ApiError"];
+        };
+      };
+    };
+  };
+  "delete-file": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description ID of the patient */
+        patientId: string;
+        /** @description The file's `fileId`: the one you sent, or the one its ingestion's `intake` returned. */
+        fileId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Delete accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Ingestion"];
+        };
+      };
+      /** @description Patient not found, or the patient has no such file or it is already deleted */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          /**
+           * @example {
+           *       "code": 404,
+           *       "type": "NOT_FOUND",
+           *       "message": "the resource does not exist"
            *     }
            */
           "application/json": components["schemas"]["ApiError"];
